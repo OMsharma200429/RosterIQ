@@ -1,0 +1,33 @@
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Database backups
+*.sql
+*.dump
+
+# Temporary files
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+
+# Local editor settings
+.vscode/
+# Allow Docker database initialization script
+!docker/initdb/01-create-test-db.sql
+# Backup files
+*.backup
+*.before_weekly_off
+
+# Temporary edit snapshots
+*.before_*

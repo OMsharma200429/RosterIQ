@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16
+    container_name: rosteriq-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rosteriq}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-rosteriq}
+    ports:
+      - "5432:5432"
+    volumes:
+      - rosteriq_pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rosteriq} -d ${POSTGRES_DB:-rosteriq}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: rosteriq-api
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-rosteriq}:${POSTGRES_PASSWORD:-change_me}@db:5432/${POSTGRES_DB:-rosteriq}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./frontend:/frontend:ro
+volumes:
+  rosteriq_pgdata:
