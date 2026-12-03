@@ -9,6 +9,18 @@ from app.models.enums import *
 from app.services.weekly_offs import weekly_off_entitlement, weekly_off_conflicts
 
 
+def _assignment_sort_key(assignment):
+    """Sort PRIMARY resources before BACKUP resources.
+
+    Priority and ID provide deterministic ordering within each role.
+    """
+    return (
+        0 if assignment.role == AssignmentRole.PRIMARY else 1,
+        assignment.priority,
+        assignment.id,
+    )
+
+
 def operating(bp, day, holidays):
     return (
         day.weekday() in bp.operating_weekdays
@@ -125,11 +137,9 @@ def generate_month(db: Session, year: int, month: int, actor_id=None):
     assignments = db.scalars(
         select(EmployeeAssignment)
         .where(EmployeeAssignment.is_active == True)
-        .order_by(
-            EmployeeAssignment.priority,
-            EmployeeAssignment.id
-        )
     ).all()
+
+    assignments = sorted(assignments, key=_assignment_sort_key)
 
     by_bp = {}
 
