@@ -1,0 +1,25 @@
+{
+  "name": "rosteriq",
+  "version": "1.0.0",
+  "description": "RosterIQ is a rules-first monthly workforce roster planner for multi-brand operations. It separates **brand/process operating calendars** from **employee availability**, generates a monthly draft, reports coverage gaps, supports manual adjustments, and blocks publication while critical conflicts remain unacknowledged.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OMsharma200429/RosterIQ.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/OMsharma200429/RosterIQ/issues"
+  },
+  "homepage": "https://github.com/OMsharma200429/RosterIQ#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11"
+  }
+}
