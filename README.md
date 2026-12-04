@@ -1,4 +1,4 @@
-# RosterIQ — Smart Roster Management System
+﻿# RosterIQ â€” Smart Roster Management System
 
 **A Rules-First Workforce Scheduling and Roster Management Platform**
 
@@ -6,8 +6,23 @@ RosterIQ is a monthly workforce roster planner designed for multi-brand operatio
 
 The system separates brand/process operating calendars from employee availability, generates monthly roster drafts, identifies staffing gaps, supports manual adjustments, and controls roster publication through conflict validation.
 
----
+### What Is Included
 
+- **PostgreSQL data model**: 17 normalized tables, foreign keys, check constraints, uniqueness rules and an Alembic initial migration.
+- **FastAPI backend**: Authentication, role checks, master-data endpoints, leave decisions, roster generation, validation, acknowledgement, publishing and reports.
+- **Deterministic scheduler**: Applies date-specific coverage rules before weekday overrides and default minimum staffing; respects approved leave, unavailability and mandatory weekly offs.
+- **Roster views**: Company, pod, employee, brand and process API views.
+- **Dashboard UI**: Overview, monthly roster history, roster detail, employees, brands/processes, leave requests and conflict centre.
+- **Demo data**: 34 employees, 4 pods, 20 brands, 4 processes, 20 brand/process pairs and a 16/4 single-resource/multi-resource brand split.
+- **Tests**: Original Phase 1 database and migration tests retained.
+
+## Application Preview
+
+### Dashboard Overview
+
+![RosterIQ Dashboard](docs/screenshots/dashboard.webp)
+
+The RosterIQ dashboard provides an overview of workforce operations, including active employees, brands, processes, pods, roster status, and open conflicts.
 ## 1. Project Overview
 
 Managing employee schedules across multiple brands and operational processes requires more than assigning employees to working days. Each brand/process combination may have different operating days, staffing requirements, and eligible employees.
@@ -476,6 +491,13 @@ The repository includes `.env.example` as a configuration template.
 
 Configure the required environment variables for the selected environment, including:
 
+
+## 10. Environment Variables and Security
+
+The repository includes `.env.example` as a configuration template.
+
+Configure the required environment variables for the selected environment, including:
+
 - `DATABASE_URL`
 - `JWT_SECRET`
 - `POSTGRES_PASSWORD`
@@ -510,6 +532,125 @@ Important scheduling scenarios for automated test coverage include:
 - Publication restrictions.
 
 ---
+
+## Scheduling Rules and Decisions
+
+1. **Operating calendars are per brand/process** (`brand_processes.operating_weekdays`, `operates_on_public_holidays`). A process can run seven days, weekdays only, or another selected set. Brand-specific and company-wide holidays are supported.
+2. **Minimum staffing precedence** is specific date, then weekday, then brand/process default. A minimum of zero closes that brand/process for the selected day.
+3. **Hard constraints**: approved leave, comp-off, unavailability windows and mandatory weekly offs block work. These are never moved to solve a coverage gap.
+4. **Preferences**: preferred weekly offs can move when staffing requires it. The roster entry retains an explanatory note.
+5. **Eligibility**: only active employee assignments are considered; primary assignments are considered before backup assignments, using priority order.
+6. **Shifts**: when shift windows are configured, overlapping shifts for the same employee are rejected by the scheduler and detected by validation.
+7. **Unsatisfied coverage** is not silently accepted: the roster is generated as a draft with a `COVERAGE_GAP` or `INSUFFICIENT_STAFFING` critical conflict.
+8. **Publishing**: open critical conflicts block publication. A manager must acknowledge each critical conflict with a written reason; acknowledgement does not erase the conflict.
+9. **Manual changes**: revalidation reconciles coverage conflicts and retains acknowledgements for unchanged conflict fingerprints.
+
+## Tell Us How You Think — Design Decisions
+
+### 1. How did you model employees, brands, processes, pods, and their relationships?
+
+I separated the organisation, work configuration, employee eligibility, and roster data into related entities.
+
+- `employees` and `pods` represent the organisational structure.
+- `brands` and `processes` define the client work.
+- `brand_processes` connects a brand with a process and stores its operating weekdays, public-holiday behaviour, and default minimum staffing.
+- `employee_assignments` defines which employees are eligible to work on specific brand/process combinations, including primary and backup assignments.
+- The roster is represented using employee/date entries, with one or more brand/process assignments associated with each entry.
+
+This relational structure avoids hardcoding brand-specific scheduling rules and allows new employees, brands, processes, and assignments to be configured through the application.
+
+### 2. How does your system generate a roster and determine whether it satisfies the required constraints?
+
+Roster generation uses a deterministic greedy scheduling strategy.
+
+The generator processes each date and each operating brand/process combination. It determines the required staffing level using this precedence:
+
+1. Date-specific coverage rule.
+2. Weekday-specific coverage rule.
+3. Default minimum staffing configured for the brand/process.
+
+It then considers eligible employees, prioritising primary assignments before backup assignments and respecting assignment priority.
+
+Before assigning an employee, the scheduler checks hard constraints such as approved leave, comp-off, unavailability, and mandatory weekly offs. It also checks overlapping shifts when shift windows are configured.
+
+After generation, the roster remains a draft and is validated. Coverage gaps and insufficient staffing are recorded as critical conflicts instead of silently accepting incomplete coverage. Open critical conflicts prevent publication.
+
+### 3. How did you handle the difference between single-resource brands and brands with multiple employees?
+
+The system handles staffing through brand/process-level employee assignments rather than assuming that every brand has only one employee.
+
+The demo dataset contains 20 brands: 16 single-resource brands and 4 multi-resource brands.
+
+For single-resource brands, the eligible primary employee is considered first, followed by an eligible backup when available.
+
+For multi-resource brands, multiple employee assignments can support the brand's process requirements. Employees may be assigned to different processes or provide additional coverage according to the configured assignments and minimum staffing rules.
+
+This approach allows staffing requirements to vary by brand and process without changing the scheduling engine for each brand.
+
+### 4. What happens when an employee manages all processes for a brand but is unavailable on a required working day?
+
+The scheduler does not override hard availability constraints.
+
+If the primary employee is unavailable because of approved leave, comp-off, a mandatory weekly off, or an unavailability rule, that employee is excluded from assignment.
+
+The scheduler then considers eligible backup resources according to assignment priority.
+
+If no eligible employee can satisfy the required staffing level, the roster is still generated as a draft, and the system records a `COVERAGE_GAP` or `INSUFFICIENT_STAFFING` critical conflict.
+
+The operations manager can review the issue and make an appropriate staffing decision before publication.
+
+### 5. How does your system handle conflicting requirements or insufficient staffing?
+
+The system distinguishes between hard constraints and preferences.
+
+Hard constraints, including approved leave, comp-off, unavailability, and mandatory weekly offs, cannot be overridden by the scheduler.
+
+Preferred weekly offs are treated as preferences and may be moved when staffing requirements make it necessary. The roster retains an explanatory note when this happens.
+
+When coverage cannot be satisfied, the system records a critical conflict with required and assigned staffing counts and suggested corrective actions.
+
+Critical conflicts block publication until a manager acknowledges them with a written reason. Acknowledgement records the manager's decision; it does not erase the underlying conflict.
+
+### 6. Which parts of the process did you automate, and which did you leave under human control? Why?
+
+I automated the repetitive and rule-driven parts of roster management:
+
+- Evaluating brand/process operating calendars and coverage requirements.
+- Generating monthly roster drafts.
+- Checking employee eligibility and availability constraints.
+- Prioritising primary and backup assignments.
+- Detecting coverage gaps and scheduling conflicts.
+- Revalidating rosters after manual changes.
+
+Human control is retained for operational decisions such as reviewing conflicts, making manual roster adjustments, approving leave requests, acknowledging critical issues, and publishing the roster.
+
+I chose this separation because scheduling rules can be evaluated consistently by the system, while managers should remain responsible for decisions that affect actual operations. A conflict acknowledgement also remains auditable rather than silently changing the scheduling result.
+
+### 7. If the company doubled its team and brand count, what would you change about your solution?
+
+The current relational data model and configurable brand/process assignments provide a foundation for supporting a larger organisation.
+
+For a significantly larger workload, I would focus on:
+
+- Adding appropriate database indexes and reviewing query performance for employee assignments, roster entries, and conflict records.
+- Optimising roster generation and validation to reduce repeated database queries.
+- Processing larger scheduling workloads in controlled batches where appropriate.
+- Introducing a constraint solver such as Google OR-Tools if the number of scheduling constraints and competing requirements grows substantially.
+- Expanding automated tests to cover larger datasets, edge cases, and scheduling regressions.
+- Improving monitoring and operational visibility for long-running roster generation tasks.
+
+I would preserve the existing API and roster data model where practical so that scaling the scheduling engine would not require rebuilding the entire application.
+
+### 8. If you had one additional week to work on this, what would you improve first?
+
+My first priority would be expanding automated tests for the scheduling engine and its edge cases.
+
+I would add scenarios covering unavailable primary employees, backup resource selection, multiple employees sharing coverage, overlapping shifts, changing coverage requirements, insufficient staffing, and validation after manual edits.
+
+I would also test that critical conflicts are correctly reconciled and that publication remains blocked when unresolved critical issues exist.
+
+I would prioritise this before adding more features because the reliability of generated rosters is more important than increasing the number of features. Once these scenarios are covered consistently, I would improve the manager workflow and reporting experience.
+
 
 ## 12. Demo Walkthrough (3–5 Minutes)
 
@@ -552,22 +693,25 @@ The current scheduler intentionally prioritises deterministic behaviour and expl
 ## 14. Repository Structure
 
 ```text
+## 14. Repository Structure
+
+```text
 RosterIQ/
 ├── backend/
-│   ├── app/
-│   │   ├── models/
-│   │   ├── services/
-│   │   └── core/
-│   ├── alembic/
-│   ├── scripts/
-│   ├── tests/
+│   ├── app/                  # FastAPI application, models, services and core
+│   ├── alembic/              # Database migration history
+│   ├── scripts/              # Demo data seeding
+│   ├── tests/                # Backend tests
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/
-│   └── index.html
+│   └── index.html            # Responsive operations console
 ├── docs/
+│   ├── APPROACH.md
+│   └── screenshots/
+│       └── dashboard.webp
 ├── docker/
-│   └── initdb/
+│   └── initdb/               # Database initialization
 ├── .env.example
 ├── docker-compose.yml
 └── README.md
