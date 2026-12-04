@@ -3,10 +3,15 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 
 from app.main import app
-from app.core.security import get_db, hash_password
-from app.models import User
+from app.core.security import get_db, hash_password, create_token
+from app.models import User, EmployeeAssignment, AuditLog, RosterAssignment
 from tests.factories import make_pod, make_employee, make_world, make_roster, make_entry
-from app.models.enums import UserRole, AssignmentKind, RosterStatus
+from app.models.enums import (
+    UserRole,
+    AssignmentKind,
+    AssignmentRole,
+    RosterStatus,
+)
 
 
 def make_user(session: Session, role=UserRole.OPS_MANAGER, email="manager@test.com"):
@@ -117,11 +122,7 @@ def test_manager_endpoint_rejects_employee_role(session):
         raise AssertionError("Expected manager authorization to reject employee")
 
 
-
-
 def test_manager_can_read_system_settings(session):
-    from app.core.security import create_token
-
     user = make_user(session)
     client = client_for(session)
     response = client.get(
@@ -134,8 +135,7 @@ def test_manager_can_read_system_settings(session):
 
 
 def test_manager_can_create_and_update_system_setting(session):
-    from app.core.security import create_token
-    from app.models import SystemSetting, AuditLog
+    from app.models import SystemSetting
 
     user = make_user(session)
     client = client_for(session)
@@ -170,8 +170,6 @@ def test_manager_can_create_and_update_system_setting(session):
 
 
 def test_employee_cannot_access_system_settings(session):
-    from app.core.security import create_token
-
     user = make_user(
         session,
         role=UserRole.EMPLOYEE,
@@ -189,12 +187,9 @@ def test_employee_cannot_access_system_settings(session):
 
     assert read_response.status_code == 403
     assert write_response.status_code == 403
-from app.models import AuditLog, RosterAssignment
 
 
 def test_manager_can_delete_draft_roster_assignment(session):
-    from app.core.security import create_token
-
     _, employee, _, _, bp = make_world(session)
     roster = make_roster(session)
     entry = make_entry(session, roster, employee)
@@ -227,8 +222,6 @@ def test_manager_can_delete_draft_roster_assignment(session):
 
 
 def test_manager_cannot_delete_published_roster_assignment(session):
-    from app.core.security import create_token
-
     _, employee, _, _, bp = make_world(session)
     roster = make_roster(session)
     roster.status = RosterStatus.PUBLISHED
@@ -252,12 +245,9 @@ def test_manager_cannot_delete_published_roster_assignment(session):
 
     assert response.status_code == 409
     assert session.get(RosterAssignment, assignment_id) is not None
-from app.models.enums import DayStatus
 
 
 def test_setting_entry_to_leave_removes_assignments_and_audits(session):
-    from app.core.security import create_token
-
     _, employee, _, _, bp = make_world(session)
     roster = make_roster(session)
     entry = make_entry(session, roster, employee)
@@ -297,3 +287,58 @@ def test_setting_entry_to_leave_removes_assignments_and_audits(session):
     ).all()
     assert len(entry_logs) == 1
     assert entry_logs[0].action == "roster.entry.update"
+
+
+def test_roster_assignment_kind_follows_employee_role(session):
+    pod, primary_employee, _, _, bp = make_world(session)
+
+    backup_employee = make_employee(
+        session,
+        pod,
+        code="E002",
+        full_name="Backup Employee",
+    )
+
+    session.add_all([
+        EmployeeAssignment(
+            employee_id=primary_employee.id,
+            brand_process_id=bp.id,
+            role=AssignmentRole.PRIMARY,
+            priority=0,
+            is_active=True,
+        ),
+        EmployeeAssignment(
+            employee_id=backup_employee.id,
+            brand_process_id=bp.id,
+            role=AssignmentRole.BACKUP,
+            priority=10,
+            is_active=True,
+        ),
+    ])
+
+    roster = make_roster(session)
+    primary_entry = make_entry(session, roster, primary_employee)
+    backup_entry = make_entry(session, roster, backup_employee)
+
+    user = make_user(session)
+    client = client_for(session)
+    headers = {"Authorization": f"Bearer {create_token(user)}"}
+
+    # The employee's configured role determines the saved assignment kind.
+    primary_response = client.post(
+        f"/api/rosters/entries/{primary_entry.id}/assignments",
+        json={"brand_process_id": bp.id, "kind": "BACKUP_FILL"},
+        headers=headers,
+    )
+
+    assert primary_response.status_code == 200, primary_response.text
+    assert primary_response.json()["kind"] == "PRIMARY"
+
+    backup_response = client.post(
+        f"/api/rosters/entries/{backup_entry.id}/assignments",
+        json={"brand_process_id": bp.id, "kind": "PRIMARY"},
+        headers=headers,
+    )
+
+    assert backup_response.status_code == 200, backup_response.text
+    assert backup_response.json()["kind"] == "BACKUP_FILL"
