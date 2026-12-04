@@ -163,7 +163,17 @@ const refreshRoster=()=>cur==='conflicts'?pageNav('conflicts'):openRoster(roster
 const acts={
  nav:d=>pageNav(d.p),open:d=>openRoster(+d.id),
  day:d=>{$('#rosterSearch').value=d.d;$('#rosterSearch').dispatchEvent(new Event('input'));$('#entryRows').scrollIntoView({behavior:'smooth',block:'nearest'})},
- validate:(d,b)=>busy(b,async()=>{const v=await api(`/rosters/${d.id}/validate`);toast(v.valid?'Validation passed':'Validation found issues — review conflicts',v.valid?'ok':'err');if(!v.valid)$('#conflictPanel')?.scrollIntoView({behavior:'smooth'})}),
+ validate:(d,b)=>busy(b,async()=>{
+    const v=await api(`/rosters/${d.id}/validate`);
+    await openRoster(d.id);
+    toast(
+        v.valid ? 'Validation passed' : 'Validation found issues — review conflicts',
+        v.valid ? 'ok' : 'err'
+    );
+    if(!v.valid) {
+        $('#conflictPanel')?.scrollIntoView({behavior:'smooth'});
+    }
+}),
  publish:d=>ask('Publish this roster?','Publishing locks the roster. Critical conflicts must be acknowledged first.','Publish roster',async()=>{await api(`/rosters/${d.id}/publish`,{method:'POST'});toast('Roster published','ok');await openRoster(+d.id)}),
  edit:d=>dlg({title:'Edit day',desc:'Change how this day appears in the draft roster. Saving marks the entry as locked.',ok:'Save changes',body:`<label>Day status<select name="day_status">${STATUSES.map(s=>`<option ${s===d.s?'selected':''}>${s}</option>`).join('')}</select></label><label>Note (optional)<textarea name="note" maxlength="300"></textarea></label>`,
   run:async v=>{await api(`/rosters/entries/${d.id}`,{method:'PATCH',body:JSON.stringify({day_status:v.day_status,note:v.note,is_locked:true})});toast('Roster entry updated','ok');await openRoster(rosterData.roster.id)}}),
