@@ -39,6 +39,26 @@ class PasswordChange(BaseModel):
 
 @app.get('/api/health')
 def health(): return {'status':'ok','service':'RosterIQ','version':'1.0.0'}
+
+@app.post('/api/auth/login')
+def login(payload: Login, db: Session = Depends(get_db)):
+    u = db.scalar(select(User).where(User.email == payload.email))
+
+    if not u or not u.is_active or not verify_password(payload.password, u.password_hash):
+        raise HTTPException(401, 'Incorrect email or password')
+
+    return {
+        'access_token': create_token(u),
+        'token_type': 'bearer',
+        'user': {
+            'id': u.id,
+            'name': u.full_name,
+            'email': u.email,
+            'role': u.role.value
+        }
+    }
+
+
 @app.get('/api/auth/me')
 def me(user=Depends(current_user)):
     return {
@@ -48,9 +68,11 @@ def me(user=Depends(current_user)):
         'role': user.role.value,
         'employee_id': user.employee_id
     }
+
+
+@app.post('/api/auth/change-password')
 def change_password(
     payload: PasswordChange,
-
     db: Session = Depends(get_db),
     user=Depends(current_user)
 ):
@@ -64,6 +86,7 @@ def change_password(
     db.commit()
 
     return {'message': 'Password changed successfully'}
+
 # Read endpoints are available to authenticated team members; writes are manager-only.
 def dump(obj):
     out={}
