@@ -200,10 +200,79 @@ pb.onclick=e=>{e.stopPropagation();menu(!pm.classList.contains('open'))};
 document.addEventListener('click',e=>{if(!e.target.closest('.pf'))menu(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pm.classList.contains('open')){menu(false);pb.focus()}});
 $('#menuLogout').onclick=logout;$('#myProfile').onclick=()=>{menu(false);openProfile()};
-async function openProfile(){try{me=await api('/auth/me');paintUser()}catch(e){toast(e.message,'err');return}
- const skip=/pass|hash|token|secret/i,rows=Object.entries(me).filter(([k,v])=>!['name','email'].includes(k)&&!skip.test(k)&&v!==null&&typeof v!=='object').map(([k,v])=>[k.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()),typeof v==='boolean'?(v?'Yes':'No'):/_at$/.test(k)&&!isNaN(Date.parse(v))?new Date(v).toLocaleString():v]);
- dlg({title:'My profile',desc:'Your account details. Profile editing isn’t available.',ok:null,body:`<div class="pfh"><span class="avatar lg">${esc(initials(me.name))}</span><div><b style="font-size:16px">${esc(me.name)}</b><div class="sub">${esc(me.email||'')}</div></div></div>${rows.length?`<dl class="kv">${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>`:''}`})}
-/* login visual (decorative) */
+async function openProfile(){
+  try{
+    me=await api('/auth/me');
+    paintUser();
+  }catch(e){
+    toast(e.message,'err');
+    return;
+  }
+
+  const skip=/pass|hash|token|secret/i;
+  const rows=Object.entries(me)
+    .filter(([k,v])=>!['name','email'].includes(k)&&!skip.test(k)&&v!==null&&typeof v!=='object')
+    .map(([k,v])=>[
+      k.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()),
+      typeof v==='boolean'?(v?'Yes':'No'):v
+    ]);
+
+  dlg({
+    title:'My Profile',
+    desc:'Manage your account details and password.',
+    ok:'Change Password',
+    body:`
+      <div class="pfh">
+        <span class="avatar lg">${esc(initials(me.name))}</span>
+        <div>
+          <b style="font-size:16px">${esc(me.name)}</b>
+          <div class="sub">${esc(me.email||'')}</div>
+        </div>
+      </div>
+
+      ${rows.length?`<dl class="kv">${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>`:''}
+
+      <hr style="margin:18px 0;border:0;border-top:1px solid var(--border)">
+
+      <h4 style="margin:0 0 12px">Change Password</h4>
+
+      <label class="field">
+        <span>Current Password</span>
+        <input type="password" name="current_password"
+          autocomplete="current-password" required>
+      </label>
+
+      <label class="field">
+        <span>New Password</span>
+        <input type="password" name="new_password"
+          minlength="8" maxlength="128"
+          autocomplete="new-password" required>
+      </label>
+
+      <label class="field">
+        <span>Confirm New Password</span>
+        <input type="password" name="confirm_password"
+          minlength="8" maxlength="128"
+          autocomplete="new-password" required>
+      </label>
+    `,
+    run:async data=>{
+      if(data.new_password!==data.confirm_password){
+        throw Error('New password and confirmation do not match');
+      }
+
+      await api('/auth/change-password',{
+        method:'POST',
+        body:JSON.stringify({
+          current_password:data.current_password,
+          new_password:data.new_password
+        })
+      });
+
+      toast('Password changed successfully!');
+    }
+  });
+}
 (()=>{let h='<rect x=".5" y=".5" width="459" height="259" rx="12" fill="#0f1d3a" stroke="#223459"/>';for(let c=0;c<7;c++)h+=`<rect x="${92+c*52}" y="20" width="40" height="8" rx="4" fill="#2a3b63"/>`;
  for(let r=0;r<5;r++){const y=48+r*40;h+=`<circle cx="38" cy="${y+14}" r="12" fill="#223459"/><rect x="56" y="${y+9}" width="22" height="10" rx="5" fill="#2a3b63"/>`;
   for(let c=0;c<7;c++){const k=(r*3+c*2+r*c)%5,w=k<3;h+=`<rect ${w?'class="pl" ':''}style="animation-delay:${((r*7+c)*.09).toFixed(2)}s" x="${92+c*52}" y="${y}" width="40" height="28" rx="6" fill="${w?'#3b63ee':k===3?'#2f9e75':'#2a3b63'}" opacity="${w?.85:.5}"/>`}}

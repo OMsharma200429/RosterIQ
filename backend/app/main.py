@@ -33,6 +33,9 @@ class EditEntry(BaseModel): day_status:str; note:Optional[str]=None; is_locked:b
 class EditAssignment(BaseModel): brand_process_id:int; kind:str='PRIMARY'; shift_start:Optional[time]=None; shift_end:Optional[time]=None
 class AckIn(BaseModel): reason:str=Field(min_length=3)
 class SystemSettingIn(BaseModel): value:Any; description:Optional[str]=None
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128) 
 
 @app.get('/api/health')
 def health(): return {'status':'ok','service':'RosterIQ','version':'1.0.0'}
@@ -41,9 +44,22 @@ def login(payload:Login,db:Session=Depends(get_db)):
     u=db.scalar(select(User).where(User.email==payload.email))
     if not u or not u.is_active or not verify_password(payload.password,u.password_hash): raise HTTPException(401,'Incorrect email or password')
     return {'access_token':create_token(u),'token_type':'bearer','user':{'id':u.id,'name':u.full_name,'email':u.email,'role':u.role.value}}
-@app.get('/api/auth/me')
-def me(user=Depends(current_user)): return {'id':user.id,'name':user.full_name,'email':user.email,'role':user.role.value,'employee_id':user.employee_id}
+@app.post('/api/auth/change-password')
+def change_password(
+    payload: PasswordChange,
+    db: Session = Depends(get_db),
+    user=Depends(current_user)
+):
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(400, 'Current password is incorrect')
 
+    if payload.current_password == payload.new_password:
+        raise HTTPException(400, 'New password must be different')
+
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+
+    return {'message': 'Password changed successfully'}
 # Read endpoints are available to authenticated team members; writes are manager-only.
 def dump(obj):
     out={}
