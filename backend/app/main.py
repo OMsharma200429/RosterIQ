@@ -208,9 +208,32 @@ def edit_entry(entry_id:int,p:EditEntry,db:Session=Depends(get_db),u=Depends(man
     if not e: raise HTTPException(404,'Entry not found')
     if db.get(Roster,e.roster_id).status==RosterStatus.PUBLISHED: raise HTTPException(409,'Published roster is read-only')
     before=dump(e)
-    try: e.day_status=DayStatus(p.day_status)
-    except ValueError: raise HTTPException(422,'Invalid day status')
-    e.note=p.note; e.is_locked=p.is_locked; e.source=EntrySource.MANUAL; audit(db,u,'roster.entry.update','roster_entries',e.id,before=before,after=dump(e)); db.commit(); return dump(e)
+    try:
+        e.day_status = DayStatus(p.day_status)
+    except ValueError:
+        raise HTTPException(422, 'Invalid day status')
+
+    # A non-working roster entry must never retain process assignments.
+    if e.day_status != DayStatus.WORKING:
+        assignments = db.scalars(
+            select(RosterAssignment).where(RosterAssignment.entry_id == e.id)
+        ).all()
+        for assignment in assignments:
+            assignment_before = dump(assignment)
+            db.delete(assignment)
+            audit(
+                db, u, 'roster.assignment.delete',
+                'roster_assignments', assignment.id,
+                before=assignment_before,
+            )
+
+    e.note = p.note
+    e.is_locked = p.is_locked
+    e.source = EntrySource.MANUAL
+    audit(db, u, 'roster.entry.update', 'roster_entries', e.id,
+          before=before, after=dump(e))
+    db.commit()
+    return dump(e)
 @app.post('/api/rosters/entries/{entry_id}/assignments')
 def add_roster_assignment(entry_id:int,p:EditAssignment,db:Session=Depends(get_db),u=Depends(manager)):
     e=db.get(RosterEntry,entry_id)

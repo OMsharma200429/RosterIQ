@@ -252,3 +252,48 @@ def test_manager_cannot_delete_published_roster_assignment(session):
 
     assert response.status_code == 409
     assert session.get(RosterAssignment, assignment_id) is not None
+from app.models.enums import DayStatus
+
+
+def test_setting_entry_to_leave_removes_assignments_and_audits(session):
+    from app.core.security import create_token
+
+    _, employee, _, _, bp = make_world(session)
+    roster = make_roster(session)
+    entry = make_entry(session, roster, employee)
+
+    assignment = RosterAssignment(
+        entry_id=entry.id,
+        brand_process_id=bp.id,
+        kind=AssignmentKind.PRIMARY,
+    )
+    session.add(assignment)
+    session.flush()
+    assignment_id = assignment.id
+    entry_id = entry.id
+
+    user = make_user(session)
+    client = client_for(session)
+    response = client.patch(
+        f"/api/rosters/entries/{entry_id}",
+        json={"day_status": "LEAVE", "note": "Approved leave", "is_locked": True},
+        headers={"Authorization": f"Bearer {create_token(user)}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["day_status"] == "LEAVE"
+    assert session.get(RosterAssignment, assignment_id) is None
+
+    assignment_logs = session.query(AuditLog).filter(
+        AuditLog.entity_type == "roster_assignments",
+        AuditLog.entity_id == assignment_id,
+    ).all()
+    assert len(assignment_logs) == 1
+    assert assignment_logs[0].action == "roster.assignment.delete"
+
+    entry_logs = session.query(AuditLog).filter(
+        AuditLog.entity_type == "roster_entries",
+        AuditLog.entity_id == entry_id,
+    ).all()
+    assert len(entry_logs) == 1
+    assert entry_logs[0].action == "roster.entry.update"
