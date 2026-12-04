@@ -39,14 +39,18 @@ class PasswordChange(BaseModel):
 
 @app.get('/api/health')
 def health(): return {'status':'ok','service':'RosterIQ','version':'1.0.0'}
-@app.post('/api/auth/login')
-def login(payload:Login,db:Session=Depends(get_db)):
-    u=db.scalar(select(User).where(User.email==payload.email))
-    if not u or not u.is_active or not verify_password(payload.password,u.password_hash): raise HTTPException(401,'Incorrect email or password')
-    return {'access_token':create_token(u),'token_type':'bearer','user':{'id':u.id,'name':u.full_name,'email':u.email,'role':u.role.value}}
-@app.post('/api/auth/change-password')
+@app.get('/api/auth/me')
+def me(user=Depends(current_user)):
+    return {
+        'id': user.id,
+        'name': user.full_name,
+        'email': user.email,
+        'role': user.role.value,
+        'employee_id': user.employee_id
+    }
 def change_password(
     payload: PasswordChange,
+
     db: Session = Depends(get_db),
     user=Depends(current_user)
 ):
